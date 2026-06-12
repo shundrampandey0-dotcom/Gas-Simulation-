@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ideal Gas Simulation (PV = nRT)</title>
+    <style>
+        * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { background-color: #1a232a; color: #ffffff; margin: 0; padding: 20px; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+        .app-container { background-color: #24313c; border-radius: 12px; padding: 20px; box-shadow: 0 8px 24px rgba(0,0,0,0.3); display: flex; flex-wrap: wrap; gap: 20px; max-width: 1000px; width: 100%; }
+        .control-panel { flex: 1; min-width: 280px; background-color: #1c2630; padding: 15px; border-radius: 8px; }
+        .simulation-panel { flex: 1.5; min-width: 320px; display: flex; flex-direction: column; align-items: center; }
+        h2 { margin-top: 0; color: #4fc3f7; border-bottom: 2px solid #37474f; padding-bottom: 8px; font-size: 1.4rem; }
+        .slider-group { margin-bottom: 18px; }
+        label { display: block; margin-bottom: 6px; font-weight: bold; color: #b0bec5; font-size: 0.9rem; }
+        .slider-container { display: flex; align-items: center; gap: 10px; }
+        input[type=range] { flex: 1; accent-color: #00e5ff; }
+        .value-display { background: #263238; padding: 4px 8px; border-radius: 4px; min-width: 60px; text-align: center; font-weight: bold; border: 1px solid #37474f; color: #00e5ff; }
+        #canvas-container { background: #0f171e; border: 3px solid #37474f; border-radius: 8px; position: relative; overflow: hidden; margin-top: 10px; }
+        canvas { display: block; background: #0b1116; }
+        .piston { position: absolute; top: 0; left: 0; width: 100%; background: rgba(120, 144, 156, 0.8); border-bottom: 4px solid #b0bec5; height: 15px; transition: transform 0.2s ease; }
+        .stats-box { width: 100%; background-color: #1c2630; padding: 12px; border-radius: 8px; margin-top: 15px; border-left: 4px solid #00e5ff; }
+        .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 0.9rem; }
+        .stats-item span { color: #00e5ff; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<div class="app-container">
+    <div class="control-panel">
+        <h2>कंट्रोल पैनल (PV = nRT)</h2>
+        
+        <div class="slider-group">
+            <label>T: तापमान (Temperature - K)</label>
+            <div class="slider-container">
+                <input type="range" id="sliderT" min="100" max="600" value="300">
+                <div class="value-display" id="valT">300 K</div>
+            </div>
+        </div>
+
+        <div class="slider-group">
+            <label>V: आयतन (Volume - Liters)</label>
+            <div class="slider-container">
+                <input type="range" id="sliderV" min="50" max="100" value="100">
+                <div class="value-display" id="valV">100 L</div>
+            </div>
+        </div>
+
+        <div class="slider-group">
+            <label>n: गैस के मोल (No. of Particles)</label>
+            <div class="slider-container">
+                <input type="range" id="sliderN" min="10" max="100" value="40">
+                <div class="value-display" id="valN">40</div>
+            </div>
+        </div>
+        
+        <div class="stats-box">
+            <label style="color:#4fc3f7; font-size:1rem; margin-bottom:8px;">लाइव कैलकुलेटर परिणाम:</label>
+            <div class="stats-grid">
+                <div class="stats-item">दाब (P): <span id="calcP">1.20</span> atm</div>
+                <div class="stats-item">आयतन (V): <span id="calcV">100</span> L</div>
+                <div class="stats-item">कण (n): <span id="calcN">40</span></div>
+                <div class="stats-item">तापमान (T): <span id="calcT">300</span> K</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="simulation-panel">
+        <h2>लाइव गैस चैंबर (Gas Chamber)</h2>
+        <div id="canvas-container">
+            <div class="piston" id="piston"></div>
+            <canvas id="gasCanvas" width="400" height="350"></canvas>
+        </div>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('gasCanvas');
+    const ctx = canvas.getContext('2d');
+    const piston = document.getElementById('piston');
+
+    // स्लाइडर्स और डिस्प्ले एलिमेंट्स
+    const sliderT = document.getElementById('sliderT');
+    const sliderV = document.getElementById('sliderV');
+    const sliderN = document.getElementById('sliderN');
+    
+    const valT = document.getElementById('valT');
+    const valV = document.getElementById('valV');
+    const valN = document.getElementById('valN');
+
+    const calcP = document.getElementById('calcP');
+    const calcV = document.getElementById('calcV');
+    const calcN = document.getElementById('calcN');
+    const calcT = document.getElementById('calcT');
+
+    // गैस कांस्टेंट (R) सिमुलेशन के स्केल के लिए
+    const R = 0.01; 
+    let particles = [];
+
+    class Particle {
+        constructor(maxX, maxY) {
+            this.x = Math.random() * (canvas.width - 20) + 10;
+            this.y = Math.random() * (maxY - 30) + 20;
+            this.radius = 5;
+            this.setSpeed();
+        }
+
+        setSpeed() {
+            const temp = parseInt(sliderT.value);
+            const baseSpeed = Math.sqrt(temp) * 0.15; // विग्यान: गति ∝ √T
+            const angle = Math.random() * Math.PI * 2;
+            this.vx = Math.cos(angle) * baseSpeed;
+            this.vy = Math.sin(angle) * baseSpeed;
+        }
+
+        update(maxY) {
+            this.x += this.vx;
+            this.y += this.vy;
+
+            // दीवारों से टक्कर (बाएं-दाएं)
+            if (this.x - this.radius <= 0) { this.x = this.radius; this.vx *= -1; }
+            if (this.x + this.radius >= canvas.width) { this.x = canvas.width - this.radius; this.vx *= -1; }
+
+            // नीचे की दीवार और ऊपर के पिस्टन से टक्कर
+            if (this.y + this.radius >= canvas.height) { this.y = canvas.height - this.radius; this.vy *= -1; }
+            if (this.y - this.radius <= maxY) { this.y = maxY + this.radius; this.vy *= -1; }
+        }
+
+        draw() {
+            ctx.beginPath();
+            ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+            ctx.fillStyle = '#00e5ff';
+            ctx.shadowBlur = 10;
+            ctx.shadowColor = '#00e5ff';
+            ctx.fill();
+            ctx.shadowBlur = 0; // रिसेट
+        }
+    }
+
+    function initParticles() {
+        particles = [];
+        const n = parseInt(sliderN.value);
+        const currentVPercent = parseInt(sliderV.value) / 100;
+        const currentMaxY = canvas.height * (1 - currentVPercent);
+        for(let i=0; i<n; i++) {
+            particles.push(new Particle(canvas.width, currentMaxY));
+        }
+    }
+
+    function updateSimulation() {
+        // स्लाइडर वैल्यू अपडेट
+        valT.innerText = sliderT.value + ' K';
+        valV.innerText = sliderV.value + ' L';
+        valN.innerText = sliderN.value;
+
+        // पिस्टन की पोजीशन सेट करना (आयतन के आधार पर)
+        const vPercent = parseInt(sliderV.value) / 100;
+        const maxY = canvas.height * (1 - vPercent);
+        piston.style.transform = `translateY(${maxY}px)`;
+
+        // आदर्श गैस समीकरण से दाब (P) निकालना: P = nRT / V
+        const n = parseInt(sliderN.value);
+        const T = parseInt(sliderT.value);
+        const V = parseInt(sliderV.value);
+        const P = (n * R * T) / V;
+
+        // लाइव परिणाम दिखाना
+        calcP.innerText = P.toFixed(2);
+        calcV.innerText = V;
+        calcN.innerText = n;
+        calcT.innerText = T;
+
+        // कनों की संख्या बदलने पर री-इश्यू करना
+        if(particles.length !== n) {
+            initParticles();
+        }
+
+        // स्क्रीन साफ़ करना
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        // कणों को अपडेट और ड्रा करना
+        particles.forEach(p => {
+            // यदि तापमान बदला है तो गति अपडेट करें
+            const temp = parseInt(sliderT.value);
+            const currentSpeed = Math.sqrt(p.vx*p.vx + p.vy*p.vy);
+            const expectedSpeed = Math.sqrt(temp) * 0.15;
+            if(Math.abs(currentSpeed - expectedSpeed) > 0.1) {
+                p.setSpeed();
+            }
+            p.update(maxY);
+            p.draw();
+        });
+
+        requestAnimationFrame(updateSimulation);
+    }
+
+    // इवेंट लिसनर्स
+    sliderN.addEventListener('input', initParticles);
+    
+    // सिमुलेशन शुरू करें
+    initParticles();
+    updateSimulation();
+</script>
+
+</body>
+</html>
